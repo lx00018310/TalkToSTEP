@@ -52,3 +52,12 @@ STEP / IGES 文件（或内置 42 步进电机样例）
 | `build_part` | `step_path`, `code`, `selected_elements?`, `output_dir` | 沙箱执行结果、生成零件 STEP/GLB 路径、包围盒与报错堆栈 |
 | `check_interference` | `original_step_path`, `part_step_path` | 是否干涉、干涉体积（mm³）、干涉区域包围盒 |
 | `generate_drawing` | `part_step_path`, `output_dir`, `title?`, `paper_size?` | DXF / SVG / PDF 文件路径与视图/尺寸摘要 |
+
+## 五、技术选型评估与局部演进触发点
+
+| 模块 | 当前技术栈 | 启动期定位 | 迭代期局部重构触发条件与方向 |
+| --- | --- | --- | --- |
+| 3D 几何内核 | Python 3.11 + `build123d` (OCP) | 贴合 B-Rep/STEP 与 LLM Python 代码生成，阻力最小 | 无需更换语言；大装配体高频计算时可局部下沉热路径至 C++/OCP 原生调用 |
+| 沙箱执行 | AST 白名单 + 独立子进程 | 本地单机安全且实现最简 | 每次冷启动 `import build123d` 耗时约 6–8 秒；高频交互时局部演进为常驻预热 Worker 进程池，多人托管时升级为容器/微虚机隔离 |
+| 2D 工程图 | `build123d` HLR + `ezdxf` + 自绘 SVG + `reportlab` | 零外部系统依赖，保证 1:1 DXF 准确 | 若引入剖视图、形位公差与自动防重叠标注，局部重构为以 DXF 为单一事实源并统一渲染 SVG/PDF |
+| 3D 前端视口 | React + Vite + Three.js (`R3F`/`drei`) | 快速搭建 3D 交互、Web Speech 与表单工作台 | 若需边/顶点精准捕捉、万级面实例化渲染或缩减 ~988 kB 前端包体积，仅将 `Viewport3D.tsx` 局部替换为原生 Three.js 封装；日常本地使用可将 `frontend/dist` 挂载至 FastAPI 实现单进程运行 |
