@@ -141,3 +141,88 @@ async def test_llm_self_heal_retries_after_sandbox_error(tmp_path: Path) -> None
     # 确认第二次调用时堆栈已被反馈到消息中
     assert any("ZeroDivisionError" in m["content"] for m in call_log[1])
     assert "b3d.Box(30.0, 30.0, 6.0)" in final_code
+
+
+def test_persistent_sandbox_worker_reuse_and_stdout_isolation(tmp_path: Path) -> None:
+    """验证常驻独立 Worker 复用同一子进程、热态低延迟且正确隔离脚本 print 输出。"""
+    step_path = generate_nema17_motor_step(tmp_path / "nema17.step")
+    insp = inspect_step_file(step_path)
+
+    script_a = (
+        "import build123d as b3d\n"
+        "print('sandbox-log-alpha')\n"
+        "result = b3d.Pos(0, 0, 80) * b3d.Box(20.0, 20.0, 5.0)\n"
+    )
+    script_b = (
+        "import build123d as b3d\n"
+        "print('sandbox-log-beta')\n"
+        "result = b3d.Pos(0, 0, 85) * b3d.Box(25.0, 15.0, 6.0)\n"
+    )
+
+    res_a = execute_build123d_in_sandbox(
+        code=script_a,
+        original_step_path=step_path,
+        model_bbox=insp.bbox.model_dump(),
+        selected_elements=[],
+        params={},
+        output_dir=tmp_path / "reuse_a",
+    )
+    res_b = execute_build123d_in_sandbox(
+        code=script_b,
+        original_step_path=step_path,
+        model_bbox=insp.bbox.model_dump(),
+        selected_elements=[],
+        params={},
+        output_dir=tmp_path / "reuse_b",
+    )
+
+    assert res_a.success and res_b.success
+    assert res_a.worker_pid is not None
+    assert res_b.worker_pid == res_a.worker_pid
+    assert "sandbox-log-alpha" in res_a.stdout
+    assert "sandbox-log-beta" in res_b.stdout
+    # 预热复用后第二次执行无需冷启动 OCCT，应在 3 秒以内完成
+    assert res_b.duration_ms < 3000
+
+
+def test_sandbox_timeout_kills_and_recovers_worker(tmp_path: Path) -> None:
+    """验证死循环脚本触发超时强杀，且后续任务能自动拉起新 Worker 恢复服务。"""
+    step_path = generate_nema17_motor_step(tmp_path / "nema17.step")
+    insp = inspect_step_file(step_path)
+
+    # 先确保有一个存活 Worker 并记录其 PID
+    before = execute_build123d_in_sandbox(
+        code="import build123d as b3d\nresult = b3d.Box(10.0, 10.0, 10.0)\n",
+        original_step_path=step_path,
+        model_bbox=insp.bbox.model_dump(),
+        selected_elements=[],
+        params={},
+        output_dir=tmp_path / "before_timeout",
+    )
+    assert before.success and before.worker_pid is not None
+
+    # 执行死循环，触发 1 秒超时强杀
+    hung = execute_build123d_in_sandbox(
+        code="while True:\n    pass\n",
+        original_step_path=step_path,
+        model_bbox=insp.bbox.model_dump(),
+        selected_elements=[],
+        params={},
+        output_dir=tmp_path / "hung",
+        timeout_seconds=1,
+    )
+    assert hung.success is False
+    assert "超时" in (hung.error or "")
+
+    # 紧接着提交正常建模任务，应自动重建新 Worker（PID 变化）并正常产出实体
+    recovered = execute_build123d_in_sandbox(
+        code="import build123d as b3d\nresult = b3d.Box(12.0, 12.0, 4.0)\n",
+        original_step_path=step_path,
+        model_bbox=insp.bbox.model_dump(),
+        selected_elements=[],
+        params={},
+        output_dir=tmp_path / "after_timeout",
+    )
+    assert recovered.success is True, recovered.error
+    assert recovered.worker_pid is not None
+    assert recovered.worker_pid != before.worker_pid

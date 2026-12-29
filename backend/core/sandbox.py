@@ -1,13 +1,18 @@
-"""build123d 代码安全隔离沙箱执行器（AST 白名单校验 + 独立子进程限时运行）。"""
+"""build123d 代码安全隔离沙箱执行器（AST 白名单校验 + 预热常驻独立子进程）。"""
 
 from __future__ import annotations
 
 import ast
+import atexit
+import contextlib
 import json
+import os
+import queue
 import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -51,6 +56,9 @@ FORBIDDEN_ATTR_PREFIXES = (
     "__import__",
 )
 
+# 单个常驻 Worker 处理达到上限次数后自动轮换重启，防止长时运行内存累积
+MAX_JOBS_PER_WORKER = 50
+
 
 class SandboxSecurityError(ValueError):
     """脚本未通过 AST 安全静态检查时抛出。"""
@@ -67,6 +75,7 @@ class SandboxResult:
     part_bbox: BoundingBoxModel | None = None
     stdout: str = ""
     error: str | None = None
+    worker_pid: int | None = None
 
 
 def validate_code_safety(code: str) -> None:
@@ -100,72 +109,279 @@ def validate_code_safety(code: str) -> None:
             raise SandboxSecurityError(f"禁止访问受限双下划线属性: {node.attr}")
 
 
-_RUNNER_TEMPLATE = textwrap.dedent(
+_WORKER_SCRIPT = textwrap.dedent(
     """
+    import contextlib
+    import gc
+    import io
     import json
+    import os
     import sys
     import traceback
     from pathlib import Path
 
-    # 将仓库根目录加入 sys.path 以便复用统一的 GLB 导出函数
-    sys.path.insert(0, {project_root!r})
+    project_root = sys.argv[1]
+    sys.path.insert(0, project_root)
+
+    # 保存原始协议通道，防止用户脚本内的 print() 污染 JSON 行协议
+    _proto_in = sys.stdin
+    _proto_out = sys.stdout
 
     import build123d as b3d
     from backend.core.step_inspector import bbox_to_model, export_shape_to_glb
 
-    payload = json.loads(Path({context_file!r}).read_text(encoding="utf-8"))
-    code_text = Path({code_file!r}).read_text(encoding="utf-8")
+    def _send(obj):
+        _proto_out.write(json.dumps(obj, ensure_ascii=False) + "\\n")
+        _proto_out.flush()
 
-    # 仅向用户脚本暴露受控上下文与只读路径
-    exec_globals = {{
-        "__name__": "__sandbox__",
-        "b3d": b3d,
-        "SELECTED_ELEMENTS": payload["selected_elements"],
-        "MODEL_BBOX": payload["model_bbox"],
-        "PARAMS": payload["params"],
-        "ORIGINAL_STEP_PATH": payload["original_step_path"],
-    }}
+    _send({"event": "ready", "pid": os.getpid()})
 
-    try:
-        exec(compile(code_text, "<build123d_sandbox>", "exec"), exec_globals, exec_globals)
-        result = exec_globals.get("result")
-        if result is None:
-            raise ValueError("脚本未将生成的实体赋值给变量 `result`")
+    for raw_line in _proto_in:
+        line = raw_line.strip()
+        if not line:
+            continue
+        try:
+            req = json.loads(line)
+        except Exception as exc:
+            _send({"ok": False, "error": f"协议解析失败: {exc}", "stdout": "", "pid": os.getpid()})
+            continue
 
-        # 兼容 BuildPart 上下文对象
-        if hasattr(result, "part") and isinstance(getattr(result, "part"), b3d.Shape):
-            result = result.part
-        if not isinstance(result, b3d.Shape):
-            raise TypeError(f"`result` 必须是 build123d.Shape/Part/Solid/Compound，实际为 {{type(result).__name__}}")
+        if req.get("cmd") == "shutdown":
+            _send({"event": "bye", "pid": os.getpid()})
+            break
 
-        solids = list(result.solids())
-        if not solids:
-            raise ValueError("生成的 `result` 不包含任何三维实体 (Solid)")
-        volume = float(getattr(result, "volume", 0.0))
-        if volume <= 1e-4:
-            raise ValueError(f"生成的实体体积无效: {{volume}}")
+        stdout_buf = io.StringIO()
+        try:
+            exec_globals = {
+                "__name__": "__sandbox__",
+                "b3d": b3d,
+                "SELECTED_ELEMENTS": req["selected_elements"],
+                "MODEL_BBOX": req["model_bbox"],
+                "PARAMS": req["params"],
+                "ORIGINAL_STEP_PATH": req["original_step_path"],
+            }
+            with contextlib.redirect_stdout(stdout_buf):
+                exec(compile(req["code"], "<build123d_sandbox>", "exec"), exec_globals, exec_globals)
 
-        out_step = Path(payload["out_step_path"])
-        out_glb = Path(payload["out_glb_path"])
-        out_step.parent.mkdir(parents=True, exist_ok=True)
-        b3d.export_step(result, str(out_step))
-        export_shape_to_glb(result, out_glb, node_name="companion_part")
+            result = exec_globals.get("result")
+            if result is None:
+                raise ValueError("脚本未将生成的实体赋值给变量 `result`")
 
-        summary = {{
-            "ok": True,
-            "volume_mm3": round(volume, 4),
-            "bbox": bbox_to_model(result.bounding_box()).model_dump(),
-        }}
-        Path(payload["result_file"]).write_text(json.dumps(summary, ensure_ascii=False), encoding="utf-8")
-    except Exception:
-        tb = traceback.format_exc()
-        Path(payload["result_file"]).write_text(
-            json.dumps({{"ok": False, "error": tb}}, ensure_ascii=False),
-            encoding="utf-8",
-        )
-        sys.exit(1)
+            if hasattr(result, "part") and isinstance(getattr(result, "part"), b3d.Shape):
+                result = result.part
+            if not isinstance(result, b3d.Shape):
+                raise TypeError(
+                    f"`result` 必须是 build123d.Shape/Part/Solid/Compound，实际为 {type(result).__name__}"
+                )
+
+            solids = list(result.solids())
+            if not solids:
+                raise ValueError("生成的 `result` 不包含任何三维实体 (Solid)")
+            volume = float(getattr(result, "volume", 0.0))
+            if volume <= 1e-4:
+                raise ValueError(f"生成的实体体积无效: {volume}")
+
+            out_step = Path(req["out_step_path"])
+            out_glb = Path(req["out_glb_path"])
+            out_step.parent.mkdir(parents=True, exist_ok=True)
+            b3d.export_step(result, str(out_step))
+            export_shape_to_glb(result, out_glb, node_name="companion_part")
+
+            _send(
+                {
+                    "ok": True,
+                    "pid": os.getpid(),
+                    "volume_mm3": round(volume, 4),
+                    "bbox": bbox_to_model(result.bounding_box()).model_dump(),
+                    "stdout": stdout_buf.getvalue(),
+                }
+            )
+        except Exception:
+            _send(
+                {
+                    "ok": False,
+                    "pid": os.getpid(),
+                    "error": traceback.format_exc(),
+                    "stdout": stdout_buf.getvalue(),
+                }
+            )
+        finally:
+            gc.collect()
     """
 ).strip()
+
+
+class PersistentSandboxWorker:
+    """管理单个预加载 build123d/OCCT 的独立常驻子进程，消除冷启动延迟并维持严格隔离。"""
+
+    def __init__(self, project_root: Path, max_jobs: int = MAX_JOBS_PER_WORKER) -> None:
+        self._project_root = project_root.resolve()
+        self._max_jobs = max_jobs
+        self._lock = threading.Lock()
+        self._proc: subprocess.Popen[str] | None = None
+        self._script_dir: tempfile.TemporaryDirectory[str] | None = None
+        self._resp_queue: queue.Queue[str | None] = queue.Queue()
+        self._reader_thread: threading.Thread | None = None
+        self._jobs_done = 0
+
+    def _is_alive_unlocked(self) -> bool:
+        return self._proc is not None and self._proc.poll() is None
+
+    def _drain_queue_unlocked(self) -> None:
+        while True:
+            try:
+                self._resp_queue.get_nowait()
+            except queue.Empty:
+                break
+
+    def _start_unlocked(self, startup_timeout: float = 30.0) -> None:
+        self._kill_unlocked()
+
+        self._script_dir = tempfile.TemporaryDirectory(
+            prefix="talktostep_worker_",
+            ignore_cleanup_errors=True,
+        )
+        worker_file = Path(self._script_dir.name) / "sandbox_worker.py"
+        worker_file.write_text(_WORKER_SCRIPT, encoding="utf-8")
+
+        env = os.environ.copy()
+        env["PYTHONUTF8"] = "1"
+        env["PYTHONUNBUFFERED"] = "1"
+
+        self._resp_queue = queue.Queue()
+        proc = subprocess.Popen(
+            [sys.executable, "-X", "utf8", "-u", str(worker_file), str(self._project_root)],
+            cwd=tempfile.gettempdir(),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=env,
+        )
+        self._proc = proc
+        self._jobs_done = 0
+
+        def _reader() -> None:
+            assert proc.stdout is not None
+            try:
+                for line in proc.stdout:
+                    self._resp_queue.put(line)
+            finally:
+                self._resp_queue.put(None)
+
+        self._reader_thread = threading.Thread(target=_reader, name="talktostep-sandbox-reader", daemon=True)
+        self._reader_thread.start()
+
+        try:
+            ready_line = self._resp_queue.get(timeout=startup_timeout)
+        except queue.Empty as exc:
+            self._kill_unlocked()
+            raise RuntimeError(f"沙箱常驻 Worker 启动超时（>{startup_timeout}s）") from exc
+
+        if ready_line is None:
+            stderr_text = proc.stderr.read().strip() if proc.stderr else ""
+            self._kill_unlocked()
+            raise RuntimeError(f"沙箱常驻 Worker 启动异常退出: {stderr_text or '未知错误'}")
+
+        ready_msg = json.loads(ready_line)
+        if ready_msg.get("event") != "ready":
+            self._kill_unlocked()
+            raise RuntimeError(f"沙箱常驻 Worker 握手异常: {ready_msg}")
+
+    def _kill_unlocked(self) -> None:
+        proc = self._proc
+        self._proc = None
+        if proc is not None:
+            try:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=3)
+            except (OSError, subprocess.SubprocessError):
+                pass
+            for stream in (proc.stdin, proc.stdout, proc.stderr):
+                if stream is not None:
+                    with contextlib.suppress(OSError):
+                        stream.close()
+        if self._script_dir is not None:
+            with contextlib.suppress(OSError):
+                self._script_dir.cleanup()
+            self._script_dir = None
+        self._jobs_done = 0
+
+    def warmup(self) -> int | None:
+        """预热启动独立子进程（幂等），返回 Worker PID。"""
+        with self._lock:
+            if not self._is_alive_unlocked():
+                self._start_unlocked()
+            return self._proc.pid if self._proc is not None else None
+
+    def shutdown(self) -> None:
+        """优雅关闭并清理常驻 Worker 子进程。"""
+        with self._lock:
+            if self._is_alive_unlocked() and self._proc is not None and self._proc.stdin is not None:
+                try:
+                    self._proc.stdin.write(json.dumps({"cmd": "shutdown"}) + "\n")
+                    self._proc.stdin.flush()
+                    self._proc.wait(timeout=2)
+                except (OSError, subprocess.SubprocessError):
+                    pass
+            self._kill_unlocked()
+
+    def execute(self, payload: dict[str, Any], timeout_seconds: float) -> dict[str, Any]:
+        """向常驻独立子进程派发单次建模任务；超时或崩溃时立即强杀并自动回收。"""
+        with self._lock:
+            if self._jobs_done >= self._max_jobs or not self._is_alive_unlocked():
+                self._start_unlocked()
+
+            assert self._proc is not None and self._proc.stdin is not None
+            self._drain_queue_unlocked()
+
+            try:
+                self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                self._proc.stdin.flush()
+            except OSError:
+                # 管道意外断开时重启一次 Worker 再派发
+                self._start_unlocked()
+                assert self._proc is not None and self._proc.stdin is not None
+                self._proc.stdin.write(json.dumps(payload, ensure_ascii=False) + "\n")
+                self._proc.stdin.flush()
+
+            try:
+                resp_line = self._resp_queue.get(timeout=timeout_seconds)
+            except queue.Empty as exc:
+                self._kill_unlocked()
+                raise TimeoutError(f"沙箱执行超时（超过 {timeout_seconds:g} 秒），已终止并回收子进程") from exc
+
+            if resp_line is None:
+                stderr_text = ""
+                if self._proc is not None and self._proc.stderr is not None:
+                    try:
+                        stderr_text = self._proc.stderr.read().strip()
+                    except OSError:
+                        stderr_text = ""
+                self._kill_unlocked()
+                raise RuntimeError(f"沙箱子进程意外崩溃: {stderr_text or '无 stderr 输出'}")
+
+            self._jobs_done += 1
+            return json.loads(resp_line)
+
+
+_PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
+_DEFAULT_WORKER = PersistentSandboxWorker(_PROJECT_ROOT)
+atexit.register(_DEFAULT_WORKER.shutdown)
+
+
+def warmup_sandbox_worker() -> int | None:
+    """预热默认沙箱 Worker，返回其子进程 PID。"""
+    return _DEFAULT_WORKER.warmup()
+
+
+def shutdown_sandbox_worker() -> None:
+    """主动关闭默认沙箱 Worker。"""
+    _DEFAULT_WORKER.shutdown()
 
 
 def execute_build123d_in_sandbox(
@@ -177,7 +393,7 @@ def execute_build123d_in_sandbox(
     output_dir: Path,
     timeout_seconds: int = 45,
 ) -> SandboxResult:
-    """在独立子进程中执行经过 AST 校验的 build123d 脚本，并产出 STEP 与 GLB。"""
+    """在 AST 校验后的预热独立子进程中执行 build123d 脚本，并产出 STEP 与 GLB。"""
     t0 = time.perf_counter()
     try:
         validate_code_safety(code)
@@ -189,81 +405,43 @@ def execute_build123d_in_sandbox(
     output_dir.mkdir(parents=True, exist_ok=True)
     out_step = output_dir / "part.step"
     out_glb = output_dir / "part.glb"
-    project_root = Path(__file__).resolve().parent.parent.parent
 
-    with tempfile.TemporaryDirectory(prefix="talktostep_sbx_") as tmpdir:
-        tmp = Path(tmpdir)
-        code_file = tmp / "user_script.py"
-        context_file = tmp / "context.json"
-        result_file = tmp / "result.json"
-        runner_file = tmp / "runner.py"
+    payload = {
+        "code": code,
+        "original_step_path": str(Path(original_step_path).resolve()),
+        "model_bbox": model_bbox,
+        "selected_elements": selected_elements,
+        "params": params,
+        "out_step_path": str(out_step),
+        "out_glb_path": str(out_glb),
+    }
 
-        code_file.write_text(code, encoding="utf-8")
-        context_file.write_text(
-            json.dumps(
-                {
-                    "original_step_path": str(Path(original_step_path).resolve()),
-                    "model_bbox": model_bbox,
-                    "selected_elements": selected_elements,
-                    "params": params,
-                    "out_step_path": str(out_step),
-                    "out_glb_path": str(out_glb),
-                    "result_file": str(result_file),
-                },
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
-        runner_file.write_text(
-            _RUNNER_TEMPLATE.format(
-                project_root=str(project_root),
-                context_file=str(context_file),
-                code_file=str(code_file),
-            ),
-            encoding="utf-8",
-        )
-
-        try:
-            proc = subprocess.run(
-                [sys.executable, "-X", "utf8", str(runner_file)],
-                cwd=str(tmp),
-                check=False,
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=timeout_seconds,
-            )
-        except subprocess.TimeoutExpired:
-            elapsed = int((time.perf_counter() - t0) * 1000)
-            return SandboxResult(
-                success=False,
-                duration_ms=elapsed,
-                error=f"沙箱执行超时（超过 {timeout_seconds} 秒）",
-            )
-
+    try:
+        data = _DEFAULT_WORKER.execute(payload, timeout_seconds=float(timeout_seconds))
+    except TimeoutError as exc:
         elapsed = int((time.perf_counter() - t0) * 1000)
-        if result_file.exists():
-            data = json.loads(result_file.read_text(encoding="utf-8"))
-            if data.get("ok") and out_step.exists() and out_glb.exists():
-                return SandboxResult(
-                    success=True,
-                    duration_ms=elapsed,
-                    part_step_path=out_step,
-                    part_glb_path=out_glb,
-                    part_bbox=BoundingBoxModel.model_validate(data["bbox"]),
-                    stdout=proc.stdout,
-                )
-            return SandboxResult(
-                success=False,
-                duration_ms=elapsed,
-                stdout=proc.stdout,
-                error=data.get("error") or proc.stderr or f"沙箱退出码 {proc.returncode}",
-            )
+        return SandboxResult(success=False, duration_ms=elapsed, error=str(exc))
+    except Exception as exc:
+        elapsed = int((time.perf_counter() - t0) * 1000)
+        return SandboxResult(success=False, duration_ms=elapsed, error=f"沙箱运行异常: {exc}")
 
+    elapsed = int((time.perf_counter() - t0) * 1000)
+    worker_pid = data.get("pid")
+    if data.get("ok") and out_step.exists() and out_glb.exists():
         return SandboxResult(
-            success=False,
+            success=True,
             duration_ms=elapsed,
-            stdout=proc.stdout,
-            error=proc.stderr.strip() or f"沙箱子进程异常终止，退出码 {proc.returncode}",
+            part_step_path=out_step,
+            part_glb_path=out_glb,
+            part_bbox=BoundingBoxModel.model_validate(data["bbox"]),
+            stdout=str(data.get("stdout") or ""),
+            worker_pid=worker_pid,
         )
+
+    return SandboxResult(
+        success=False,
+        duration_ms=elapsed,
+        stdout=str(data.get("stdout") or ""),
+        error=str(data.get("error") or "沙箱执行失败"),
+        worker_pid=worker_pid,
+    )

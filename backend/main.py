@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import datetime as dt
 import tempfile
 from collections import defaultdict
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -13,10 +16,11 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile, WebSocket, 
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from backend.config import Settings, get_settings
+from backend.config import PROJECT_ROOT, Settings, get_settings
 from backend.core.drawing_gen import generate_2d_drawing
 from backend.core.interference import check_step_interference, export_assembly_step
 from backend.core.sample_parts import generate_sample_step
+from backend.core.sandbox import shutdown_sandbox_worker, warmup_sandbox_worker
 from backend.core.step_inspector import inspect_step_file
 from backend.models import (
     AsrResponse,
@@ -66,6 +70,8 @@ class ConnectionHub:
 def create_app(
     settings: Settings | None = None,
     llm_orchestrator: LlmOrchestrator | None = None,
+    frontend_dist_dir: Path | None = None,
+    warmup_sandbox_on_startup: bool = True,
 ) -> FastAPI:
     """工厂函数：创建并装配 TalkToSTEP FastAPI 应用（便于测试隔离注入）。"""
     cfg = settings or get_settings()
@@ -74,10 +80,27 @@ def create_app(
     asr_service = AsrService(cfg)
     hub = ConnectionHub()
 
+    dist_dir = (frontend_dist_dir or (PROJECT_ROOT / "frontend" / "dist")).resolve()
+    frontend_bundled = (dist_dir / "index.html").is_file()
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        warmup_task: asyncio.Task[int | None] | None = None
+        if warmup_sandbox_on_startup:
+            warmup_task = asyncio.create_task(asyncio.to_thread(warmup_sandbox_worker))
+        try:
+            yield
+        finally:
+            if warmup_task is not None and not warmup_task.done():
+                with contextlib.suppress(Exception):
+                    await warmup_task
+            shutdown_sandbox_worker()
+
     app = FastAPI(
         title="TalkToSTEP API",
         version="0.1.0",
         description="基于 STEP/IGES 3D 视觉锚定与自然语言/语音生成配套结构件与 2D 工程图的本地服务。",
+        lifespan=lifespan,
     )
     app.add_middleware(
         CORSMiddleware,
@@ -99,6 +122,8 @@ def create_app(
             "coordinate_system": "CAD_Z_UP_MM",
             "llm_configured": orchestrator.has_llm,
             "asr_enabled": asr_service.is_available(),
+            "frontend_bundled": frontend_bundled,
+            "sandbox_mode": "persistent_worker",
         }
 
     @app.websocket("/ws/sessions/{session_id}")
@@ -391,6 +416,14 @@ def create_app(
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         finally:
             tmp_path.unlink(missing_ok=True)
+
+    # 若前端已执行 `npm run build`，自动挂载至根路径支持单进程本地运行
+    if frontend_bundled:
+        app.mount(
+            "/",
+            StaticFiles(directory=str(dist_dir), html=True),
+            name="frontend_spa",
+        )
 
     return app
 

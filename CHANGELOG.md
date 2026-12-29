@@ -4,6 +4,10 @@
 
 ## 2026-12-29
 
+- 完成两项高优先级局部性能优化与单进程运行改造：
+  - 将 `backend/core/sandbox.py` 升级为 AST 白名单校验 + 预热常驻独立子进程 Worker（隔离脚本 `stdout`、支持超时强杀自动重建与每 50 次自动轮换，消除单次 6–8 秒 OCCT 冷启动开销）。
+  - 在 `backend/main.py` 接入 FastAPI `lifespan` 异步预热/优雅回收沙箱 Worker，并在检测到 `frontend/dist` 时自动挂载根路径静态站点，支持本地单进程直接访问。
+  - 新增常驻 Worker 复用加速、死循环超时强杀恢复与单进程静态前端托管 3 项自动化测试。
 - 同步全局“项目技术选型与演进规范”至 `AGENTS.md`，并在 `docs/ARCHITECTURE.md` 补充当前技术栈适配度评估与迭代期局部重构触发点。
 - 完成 TalkToSTEP 全栈 MVP（Phase 1–4）落地与代码 Review 加固：
   - 后端几何内核：基于 `build123d 0.14` 实现 STEP/IGES 只读解析、平面与圆柱孔精确坐标提取、同轴半圆柱面自动合并、CAD Z-up 毫米逐面命名 GLB 导出及内置 NEMA17（42 步进电机）标准件样例。

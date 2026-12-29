@@ -28,7 +28,9 @@ def test_full_end_to_end_workflow(tmp_path: Path) -> None:
     # 1. 健康检查
     health = client.get("/api/health")
     assert health.status_code == 200
-    assert health.json()["coordinate_system"] == "CAD_Z_UP_MM"
+    health_data = health.json()
+    assert health_data["coordinate_system"] == "CAD_Z_UP_MM"
+    assert health_data["sandbox_mode"] == "persistent_worker"
 
     # 2. 上传 STEP 文件创建会话
     step_file = generate_nema17_motor_step(tmp_path / "upload_nema17.step")
@@ -160,3 +162,26 @@ def test_error_boundaries(tmp_path: Path) -> None:
         json={"prompt": "做一个支架", "selected_element_ids": [], "prefer_mode": "llm"},
     )
     assert bad_llm.status_code == 400
+
+
+def test_single_process_serves_built_frontend(tmp_path: Path) -> None:
+    """验证当存在前端构建目录时，FastAPI 单进程同时服务根路径前端页面与 /api 接口。"""
+    fake_dist = tmp_path / "frontend_dist"
+    fake_dist.mkdir(parents=True)
+    (fake_dist / "index.html").write_text("<!doctype html><title>TalkToSTEP-SPA</title>", encoding="utf-8")
+
+    settings = Settings(WORKSPACE_DIR=str(tmp_path / "ws"), LLM_API_KEY="", ASR_ENABLED=False)
+    app = create_app(
+        settings=settings,
+        frontend_dist_dir=fake_dist,
+        warmup_sandbox_on_startup=False,
+    )
+    client = TestClient(app)
+
+    health = client.get("/api/health")
+    assert health.status_code == 200
+    assert health.json()["frontend_bundled"] is True
+
+    root_resp = client.get("/")
+    assert root_resp.status_code == 200
+    assert "TalkToSTEP-SPA" in root_resp.text

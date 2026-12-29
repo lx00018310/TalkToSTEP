@@ -35,17 +35,26 @@ Copy-Item .env.example .env
 按需在 `.env` 中填入 OpenAI-compatible 的 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL`。
 未配置密钥时，仍可使用内置 42 步进电机样例与“确定性参数化模板”模式体验完整建模、干涉检查与 2D 出图链路。
 
-### 2. 启动后端服务
-
-```powershell
-.\.venv\Scripts\python.exe -X utf8 -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
-```
-
-### 3. 启动前端开发服务器
+### 2. 日常单进程启动（推荐：构建前端后仅需启动后端）
 
 ```powershell
 Set-Location frontend
 npm install
+npm run build
+Set-Location ..
+.\.venv\Scripts\python.exe -X utf8 -m uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+浏览器直接访问 `http://127.0.0.1:8000`（后端启动时会自动预热常驻隔离沙箱 Worker，并在检测到 `frontend/dist` 时托管前端页面）。
+
+### 3. 前后端分离热重载开发模式
+
+```powershell
+# 终端 1：启动后端（8000 端口）
+.\.venv\Scripts\python.exe -X utf8 -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+
+# 终端 2：启动前端 Vite 热重载（5173 端口，自动代理 /api、/files、/ws）
+Set-Location frontend
 npm run dev
 ```
 
