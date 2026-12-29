@@ -1,65 +1,102 @@
-# TalkToSTEP
+<div align="center">
 
-**面向 AI Agent 的本地 STEP/IGES 工业三维建模、双输出预览与 2D 工程图纯工具集（CLI + stdio MCP）。**
+<img src="docs/assets/logo.svg" width="96" height="96" alt="TalkToSTEP logo" />
 
-TalkToSTEP 不内置大模型 API、不依赖常驻 Web 服务，也不强绑定重型前端软件——你只需把 TalkToSTEP 通过 **CLI** 或 **stdio MCP** 接入任意 AI Agent（Claude Code、Codex、Gemini、Cursor 等），即可由 AI Agent 编排完成从中间格式 3D 模型导入、口述/画图/点选交互对齐、沙箱建模与反复迭代，到 1:1 2D 工程图交付的完整闭环。
+<h1>TalkToSTEP</h1>
 
-## 核心特点
+<h3>Your STEP models. Real B-Rep geometry. Any AI agent.</h3>
 
-- **纯工具集形态（零内置 LLM API / 零常驻 Web 服务）**：34 个带 JSON Schema 校验的原子工具按 7 个领域组织，支持 `tool list / find / describe / call` 与标准 `stdio MCP`。
-- **双输出离线预览（Agent 看图 + 人工交互）**：每次导入或建模自动产出 ① **静态四视图标注图（SVG + PNG）**，供 AI Agent 直接看图核验几何；② **单文件离线 3D 交互 HTML**（零网络、零后端、浏览器双击即开），支持 CAD Z-up 旋转缩放、Z 轴剖切、原模型透明对比、点击选中平面/孔位并一键复制元素 ID 回传给 Agent。
-- **公私仓库严格分离 + 本地工程 Git 管理**：主仓库仅存放公开通用工具集；所有私有模型、部件、工程图均存于 `workspaces/<project_id>/`（严格 `.gitignore` 隔离），并通过内置 `project_init / project_commit / project_history / project_diff / project_tag / project_restore` 在每个私有工程内维护独立本地 Git + Git LFS 仓库。
-- **CAD Z-up 毫米精确几何与独立核验门禁**：基于 `build123d`（OpenCASCADE 内核）实现原模型只读解析、AST 白名单 + 独立子进程沙箱建模、真实 OCCT 布尔干涉检查与 `ezdxf` / `reportlab` 1:1 工程图生成。
+<p>
+  <strong>Hand real industrial STEP/IGES 3D models, sketches, and verbal specs to Claude Code, Codex, Gemini, or any MCP agent.</strong><br/>
+  TalkToSTEP extracts millimeter-accurate B-Rep planes and holes, builds companion parts &amp; assemblies inside an AST-validated <code>build123d</code>/OCCT sandbox,<br/>
+  runs real boolean interference audits, renders dual offline previews (4-view annotated PNG/SVG + single-file interactive 3D HTML), and exports 1:1 2D engineering drawings (DXF/SVG/PDF).
+</p>
 
-## 四步核心工作流
+<p>
+  <img src="docs/assets/badges.svg" alt="TalkToSTEP v0.2.0 · Python 3.11+ · 34 MCP Tools · build123d / OCCT · CLI + stdio MCP · MIT" />
+</p>
+
+<p>
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#how-it-works">How It Works</a> ·
+  <a href="docs/TOOLS.md">34 Tools</a> ·
+  <a href="docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="skills/talktostep/SKILL.md">Agent Skill</a> ·
+  <strong>English</strong> ·
+  <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+</div>
+
+---
+
+## What is TalkToSTEP?
+
+**TalkToSTEP** is an open-source, local-first, **AI-agent-native 3D CAD modeling and 2D engineering drawing toolkit** built on **OpenCASCADE (`build123d`)**, **`trimesh`**, **`ezdxf`**, and **`reportlab`**.
+
+Instead of wrapping an LLM API inside a heavyweight desktop CAD UI or resident web server, you connect TalkToSTEP directly to your AI coding agent via **CLI** or **stdio MCP**. Starting from any existing industrial **STEP (`.step`/`.stp`)** or **IGES (`.iges`/`.igs`)** file, your AI agent inspects exact millimeter Z-up planes and cylindrical holes, aligns design constraints with you through conversation, sketches, or interactive 3D face/hole picking, iteratively builds and verifies companion brackets, fixtures, plates, or multi-part assemblies, and delivers **1:1 2D engineering drawings (`.dxf` / `.svg` / `.pdf` / `.png`)** plus a packaged **`.zip`** handoff bundle.
+
+## Why TalkToSTEP?
+
+- **Pure AI-Agent Toolkit (No Built-In LLM API / No Resident Web Server)** — 34 JSON-Schema-validated tools organized across 7 domains, exposed over CLI (`doctor` / `tool` / `mcp`) and zero-SDK-drift JSON-RPC 2.0 `stdio MCP`. Your own AI agent orchestrates everything.
+- **Exact CAD Z-up Millimeter B-Rep Grounding** — Read-only STEP/IGES ingestion extracts planar faces and merged cylindrical holes with exact mm centers, normals, diameters, and depths, plus direct `measure_geometry` and `query_region` tools so the agent never guesses dimensions.
+- **Dual-Output Offline Previews (Agent Vision + Human 3D Picking)** — Every import and part revision generates both:
+  1. **Static 4-View Annotated Preview (`*_preview.svg` + `*_preview.png`)** so multimodal AI agents can visually verify geometry before proceeding;
+  2. **Single-File Zero-Network Interactive 3D HTML (`*_3d_viewer.html`)** — double-click in any browser to orbit, pan, zoom, Z-section cut, toggle original model transparency, click any `plane_xxx` or `hole_xxx`, and one-click copy element IDs back to your AI agent.
+- **AST-Validated Sandbox & Independent OCCT Interference Gates** — Generated `build123d` Python scripts run in an AST-whitelisted, isolated subprocess worker, followed by real OpenCASCADE boolean intersection checks (`check_interference`, `verify_part` G01–G03).
+- **Public Toolkit vs. Private Local Git Workspaces** — The public repository holds only generic tools, skills, docs, and tests. All real customer models, generated parts, and drawings live under `.gitignore`-excluded `workspaces/<project_id>/`, each managed by its own independent local **Git + Git LFS** repository (`project_init`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore`).
+
+## How It Works
 
 ```text
-STEP / IGES 中间格式三维模型
+Existing Industrial STEP / IGES 3D Model
         │
-        ▼  第一步：导入与解析 (create_project → import_model / load_sample_model)
-  只读归档 + 毫米 Z-up 平面/孔位拓扑 + 双输出预览（多视角图 + 离线 3D 交互 HTML）
+        ▼  1. Ingest & Inspect (create_project → import_model / load_sample_model)
+  Read-Only Archive + Exact mm Z-up Planes/Holes + Dual Previews (4-View PNG/SVG + Offline 3D HTML)
         │
-        ▼  第二步：多模态交互与需求对齐 (inspect_elements / measure_geometry → upsert_requirement → propose_design → confirm_design)
-  结合口述、草图、截图标注与 3D 点选 ID 冻结工程约束与尺寸，不盲猜
+        ▼  2. Multimodal Alignment & Ledger (inspect_elements / measure_geometry → upsert_requirement → propose_design → confirm_design)
+  Combine Verbal Specs, Sketches, Annotated Screenshots & Picked Element IDs — Zero Blind Guessing
         │
-        ▼  第三步：生成模型/部件/零件并反复修改 (build_part / build_parametric_part → verify_part → restore_revision / export_assembly)
-  AST 沙箱自愈建模 + OCCT 真实干涉检查 + 新版双输出预览，多轮交互微调
+        ▼  3. Iterative Part & Assembly Modeling (build_part / build_parametric_part → verify_part → restore_revision / export_assembly)
+  AST-Sandboxed build123d Execution + Real OCCT Boolean Interference Check + Updated Dual Previews
         │
-        ▼  第四步：生成工程图与本地 Git 归档 (generate_drawing → export_delivery_bundle → project_commit / project_tag)
-  1:1 DXF / SVG / PDF / PNG 工程图 + ZIP 交付包 + 私有工程本地 Git 快照
+        ▼  4. 1:1 Engineering Drawings & Local Git Snapshot (generate_drawing → export_delivery_bundle → project_commit / project_tag)
+  1:1 DXF / SVG / PDF / PNG Drawings + STEP Assembly + ZIP Delivery + Private Local Git Commit
 ```
 
-## 快速开始（Windows PowerShell）
+## Quick Start
 
-### 1. 安装依赖（Python 3.11）
+### 1. Install (Python 3.11)
 
 ```powershell
 uv venv --python 3.11 .venv
 uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 ```
 
-### 2. 检查环境并探索 34 个工具
+> On macOS/Linux, replace `.\.venv\Scripts\python.exe` with `.venv/bin/python`.
+
+### 2. Verify Environment & Explore the 34 Tools
 
 ```powershell
-# 检查 Python、build123d/OCCT、ezdxf、trimesh、reportlab、Pillow、Git 与 Git LFS
+# Check Python, build123d/OCCT, trimesh, ezdxf, reportlab, Pillow, Git, and Git LFS readiness
 .\.venv\Scripts\python.exe -B -X utf8 -m talktostep.cli doctor
 
-# 按 7 大领域列出全部工具
+# List all 34 tools grouped across 7 domains
 .\.venv\Scripts\python.exe -B -X utf8 -m talktostep.cli tool list
 
-# 按中英文关键词检索工具
-.\.venv\Scripts\python.exe -B -X utf8 -m talktostep.cli tool find "工程图"
+# Search tools by English or Chinese keyword
+.\.venv\Scripts\python.exe -B -X utf8 -m talktostep.cli tool find "drawing"
 
-# 查看任意工具的完整 JSON Schema 契约
+# Inspect full JSON Schema contract for any tool
 .\.venv\Scripts\python.exe -B -X utf8 -m talktostep.cli tool describe build_part
 
-# 直接调用工具（默认工作区指向 ./workspaces）
+# Call any tool directly (workspace defaults to ./workspaces)
 .\.venv\Scripts\python.exe -B -X utf8 -m talktostep.cli tool call list_projects --args "{}"
 ```
 
-### 3. 接入 stdio MCP（Claude Code / Codex / Cursor / Gemini）
+### 3. Connect via stdio MCP (Claude Code, Codex, Cursor, Gemini)
 
-将 `<repo-root>` 替换为本仓库本地路径（默认管理 `<repo-root>/workspaces`，可通过 `--dir` 或 `TALKTOSTEP_WORKSPACE_DIR` 覆盖）：
+Replace `<repo-root>` with your local path to `TalkToSTEP` (defaults to `<repo-root>/workspaces`; override with `--dir` or `TALKTOSTEP_WORKSPACE_DIR`):
 
 ```json
 {
@@ -72,28 +109,49 @@ uv pip install --python .\.venv\Scripts\python.exe -e ".[dev]"
 }
 ```
 
-## 34 个统一工具清单（7 大领域）
+## Unified 34-Tool Surface (7 Domains)
 
-完整参数契约见 [`docs/TOOLS.md`](docs/TOOLS.md)。
+Full parameter contracts are documented in [`docs/TOOLS.md`](docs/TOOLS.md).
 
-| # | 领域 | 工具 | 用途 |
+| # | Domain | Tools (34 total) | Purpose |
 |---:|---|---|---|
-| **1** | **环境与发现 (3)** | `check_environment`, `find_tools`, `describe_tool` | 检测依赖就绪状态、检索工具、查看输入 Schema |
-| **2** | **工作区与本地 Git (10)** | `list_projects`, `create_project`, `get_context`, `project_init`, `project_status`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore` | 管理 `workspaces/` 下隔离私有工程与独立本地 Git/LFS 版本历史 |
-| **3** | **第一步：模型导入与几何核验 (5)** | `import_model`, `load_sample_model`, `inspect_elements`, `measure_geometry`, `query_region` | 只读导入 STEP/IGES、提取平面与孔位、生成双输出预览、精确测量间距与孔距 |
-| **4** | **第二步：交互对齐与设计账本 (6)** | `upsert_requirement`, `list_requirements`, `add_question`, `resolve_question`, `propose_design`, `confirm_design` | 沉淀口述/草图/点选需求、登记工程歧义问题、冻结确认设计方案 |
-| **5** | **第三步：建模、预览与迭代 (6)** | `build_part`, `build_parametric_part`, `list_revisions`, `restore_revision`, `export_assembly`, `render_preview` | AST 沙箱执行 `build123d` 代码或参数化模板、版本回滚、多部件装配与双输出预览 |
-| **6** | **独立几何审查 (2)** | `check_interference`, `verify_part` | 真实 OCCT 布尔干涉检查与 G01–G03 几何质量门禁 |
-| **7** | **第四步：工程图与交付 (2)** | `generate_drawing`, `export_delivery_bundle` | 生成 1:1 DXF/SVG/PDF/PNG 三视图工程图并打包最终 ZIP 交付物 |
+| **1** | **Environment & Discovery (3)** | `check_environment`, `find_tools`, `describe_tool` | Probe OCCT/CAD/Git dependencies, search tools, inspect JSON Schemas |
+| **2** | **Workspace & Local Git (10)** | `list_projects`, `create_project`, `get_context`, `project_init`, `project_status`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore` | Manage `.gitignore`-excluded private projects in `workspaces/` with independent local Git + Git LFS history |
+| **3** | **Step 1: Model Ingestion & Inspection (5)** | `import_model`, `load_sample_model`, `inspect_elements`, `measure_geometry`, `query_region` | Read-only STEP/IGES import, mm Z-up plane/hole extraction, dual previews, pitch/gap measurement |
+| **4** | **Step 2: Alignment & Design Ledger (6)** | `upsert_requirement`, `list_requirements`, `add_question`, `resolve_question`, `propose_design`, `confirm_design` | Capture verbal/sketch/picked requirements, log ambiguities, freeze confirmed design specs |
+| **5** | **Step 3: Part/Assembly Build & Iteration (6)** | `build_part`, `build_parametric_part`, `list_revisions`, `restore_revision`, `export_assembly`, `render_preview` | AST-sandboxed `build123d` modeling, parametric brackets/plates/collars, rollback, multi-part assemblies, dual previews |
+| **6** | **Independent Geometry Audit (2)** | `check_interference`, `verify_part` | Real OCCT boolean intersection checks and G01–G03 engineering quality gates |
+| **7** | **Step 4: Engineering Drawings & Delivery (2)** | `generate_drawing`, `export_delivery_bundle` | 1:1 HLR 4-view engineering drawings (DXF/SVG/PDF/PNG) and packaged ZIP deliverables |
 
-## 文档索引
+## End-to-End Agent Playbooks
 
-- Agent 操作技能：[`skills/talktostep/SKILL.md`](skills/talktostep/SKILL.md)
-- 工具契约说明：[`docs/TOOLS.md`](docs/TOOLS.md)
-- 系统架构与红线：[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
-- AI 协作与开发规范：[`AGENTS.md`](AGENTS.md)
-- 变更日志：[`CHANGELOG.md`](CHANGELOG.md)
+1. **Companion Bracket from Existing STEP Model** — `check_environment` → `create_project` → `import_model` (or `load_sample_model`) → inspect `original_preview.png` & open `original_3d_viewer.html` to pick mounting plane/holes → `measure_geometry` → `propose_design` → `confirm_design` → `build_part` / `build_parametric_part` → `verify_part` → `generate_drawing` → `export_delivery_bundle` → `project_commit` & `project_tag`.
+2. **Multi-Round Iterative Design Revision** — Review `rev_001_preview.png` & `rev_001_3d_viewer.html` → adjust `build123d` code or parameters → `build_part` (`rev_002`) → compare or `restore_revision` if needed.
+3. **Multi-Component Assembly** — Build individual parts (`rev_001`, `rev_002`, …) → `check_interference(revision_id, other_revision_id)` → `export_assembly(revision_ids=[...])` → inspect combined assembly STEP & offline 3D HTML.
 
-## 许可证
+## Documentation
 
-MIT — 详见 [LICENSE](LICENSE)。
+- **Agent Skill Guide**: [`skills/talktostep/SKILL.md`](skills/talktostep/SKILL.md)
+- **34-Tool Reference**: [`docs/TOOLS.md`](docs/TOOLS.md)
+- **System Architecture**: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- **Development Conventions**: [`AGENTS.md`](AGENTS.md)
+- **Changelog**: [`CHANGELOG.md`](CHANGELOG.md)
+- **AI Crawler Index**: [`llms.txt`](llms.txt)
+
+## Frequently Asked Questions
+
+**How is TalkToSTEP different from traditional desktop CAD software (e.g., SolidWorks, FreeCAD, Fusion)?**
+Desktop CAD suites require manual GUI sketching and clicking. TalkToSTEP is a headless, schema-validated local toolkit designed specifically for AI agents to inspect existing STEP/IGES geometry, write and verify parametric `build123d` (OpenCASCADE) parts, produce offline interactive 3D previews, and export 1:1 DXF/PDF engineering drawings.
+
+**Does TalkToSTEP require a cloud LLM API key or an always-on web server?**
+No. TalkToSTEP contains zero built-in LLM API calls and no resident web server. It runs 100% locally via CLI or `stdio MCP` so your own AI agent (Claude Code, Codex, Cursor, Gemini, etc.) orchestrates every step directly.
+
+**How does TalkToSTEP prevent AI geometric hallucination?**
+Original STEP/IGES files are inspected directly by OpenCASCADE to return exact millimeter Z-up coordinates, normals, hole diameters, and pitches. Every generated part executes inside an AST-validated subprocess sandbox, undergoes real OCCT boolean interference checks (`check_interference`, `verify_part`), and outputs static 4-view annotated previews plus an interactive offline 3D HTML viewer for visual verification.
+
+**Where are proprietary STEP models, generated parts, and customer drawings stored?**
+All real engineering projects live under `workspaces/<project_id>/`, which is strictly excluded by `.gitignore` from the public toolkit repository. Each project inside `workspaces/` can be versioned independently with its own local Git + Git LFS repository using `project_init`, `project_commit`, `project_tag`, and `project_restore`.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

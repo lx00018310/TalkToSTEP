@@ -1,18 +1,25 @@
 # TalkToSTEP
 
-> Local-first, AI-agent-native STEP/IGES 3D modeling, dual-output preview, and 2D engineering drawing toolkit (CLI + stdio MCP).
+> Open-source, local-first, AI-agent-native 3D CAD modeling, dual-output offline preview, and 2D engineering drawing toolkit for STEP and IGES models. Exposes 34 JSON-Schema-validated tools across 7 domains via CLI and zero-SDK-drift JSON-RPC 2.0 stdio MCP, powered by OpenCASCADE (`build123d`), `trimesh`, `ezdxf`, `reportlab`, and `Pillow`, with AST-sandboxed code execution, real OCCT boolean interference audits, and per-project local Git + Git LFS workspace isolation.
 
-## Quick Navigation
+## Core Facts
 
-- [README.md](README.md): Overview, Quick Start, 4-step workflow, 34-tool catalog, MCP setup, and workspace/Git isolation.
-- [skills/talktostep/SKILL.md](skills/talktostep/SKILL.md): AI Agent operational rules and 4-step playbook.
-- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Architecture boundaries, CAD Z-up mm contract, AST sandbox, dual-output previews, and local per-project Git.
-- [docs/TOOLS.md](docs/TOOLS.md): Full 34-tool reference across 7 domains.
-- [AGENTS.md](AGENTS.md): Repository development conventions and verification gates.
+- **Repository**: https://github.com/lx00018310/TalkToSTEP
+- **License**: MIT
+- **Primary Interfaces**: CLI (`python -B -X utf8 -m talktostep.cli doctor|tool|mcp`) and stdio JSON-RPC 2.0 MCP (`python -B -X utf8 -m talktostep.cli mcp`)
+- **Tool Surface**: 34 unified schema-validated tools across 7 domains (Environment & Discovery, Workspace & Local Git, Model Ingestion & Inspection, Alignment & Design Ledger, Part/Assembly Build & Iteration, Independent Geometry Audit, Engineering Drawings & Delivery)
+- **CAD Kernel & Inputs**: OpenCASCADE (`build123d`) read-only ingestion for `.step`, `.stp`, `.iges`, `.igs` in native CAD Z-up millimeter coordinates
+- **Dual-Output Offline Previews**: (1) Static 4-view annotated previews (`*_preview.svg` + `*_preview.png`) for multimodal AI agent vision; (2) Single-file zero-network interactive 3D HTML (`*_3d_viewer.html`) with Z-up orbit/zoom/pan, Z-section cut, original transparency toggle, and click-to-pick face/hole ID copy
+- **Independent Verification**: AST whitelist + isolated subprocess worker (`sandbox.py`), real OCCT boolean intersection checks (`check_interference`), and G01–G03 part verification gates (`verify_part`)
+- **2D Engineering Drawings**: 1:1 HLR 4-view projections (Front, Left, Top, Isometric) with visible/hidden layers, title block, and overall/hole dimensions exported to `.dxf`, `.svg`, `.pdf`, `.png`, and packaged `.zip`
+- **Public vs. Private Isolation**: Public repo contains only generic toolkit/skills/docs/tests; private projects live under `.gitignore`-excluded `workspaces/<project_id>/` with independent local Git + Git LFS management (`project_init`, `project_commit`, `project_history`, `project_diff`, `project_tag`, `project_restore`)
 
-## Entrypoints
+## Key Documentation
 
-- CLI doctor: `python -B -X utf8 -m talktostep.cli doctor`
-- CLI list tools: `python -B -X utf8 -m talktostep.cli tool list`
-- CLI call tool: `python -B -X utf8 -m talktostep.cli tool call <tool_id> --args '{...}'`
-- stdio MCP server: `python -B -X utf8 -m talktostep.cli mcp`
+- [README (English)](README.md): Overview, Quick Start, stdio MCP config, 7-domain 34-tool map, playbooks, and FAQ
+- [README (简体中文)](README.zh-CN.md): Chinese landing page and complete 4-step workflow guide
+- [Agent Skill](skills/talktostep/SKILL.md): Concise trigger rules and 4-step operational playbook for AI coding agents
+- [Tool Catalog Reference](docs/TOOLS.md): All 34 tools and parameter descriptions
+- [Architecture](docs/ARCHITECTURE.md): Module boundaries, CAD Z-up mm contract, dual-output previews, and local Git isolation
+- [Development Conventions](AGENTS.md): Repository rules and verification standards
+- [Changelog](CHANGELOG.md): Release and refactor history

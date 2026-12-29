@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="28" viewBox="0 0 760 28" role="img" aria-label="TalkToSTEP v0.2.0 · Python 3.11+ · 34 MCP Tools · build123d / OCCT · MIT · CLI + stdio MCP">
+  <g font-family="Segoe UI,Roboto,Helvetica,Arial,sans-serif" font-size="11.5" font-weight="600" text-anchor="middle">
+    <rect x="2" y="2" width="118" height="24" rx="5" fill="#0f172a"/><text x="61" y="18" fill="#38bdf8">TalkToSTEP v0.2.0</text>
+    <rect x="128" y="2" width="96" height="24" rx="5" fill="#1e293b"/><text x="176" y="18" fill="#f8fafc">Python 3.11+</text>
+    <rect x="232" y="2" width="112" height="24" rx="5" fill="#1d4ed8"/><text x="288" y="18" fill="#ffffff">34 MCP Tools</text>
+    <rect x="352" y="2" width="136" height="24" rx="5" fill="#0369a1"/><text x="420" y="18" fill="#ffffff">build123d · OCCT</text>
+    <rect x="496" y="2" width="132" height="24" rx="5" fill="#0f766e"/><text x="562" y="18" fill="#ffffff">CLI + stdio MCP</text>
+    <rect x="636" y="2" width="120" height="24" rx="5" fill="#334155"/><text x="696" y="18" fill="#e2e8f0">MIT · Local-First</text>
+  </g>
+</svg>

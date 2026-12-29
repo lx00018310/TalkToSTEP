@@ -5,10 +5,40 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "talktostep"
 version = "0.2.0"
-description = "面向 AI Agent 的本地 STEP/IGES 工业建模、双输出预览与 2D 工程图纯工具集（CLI + stdio MCP）。"
+description = "Local-first, AI-agent-native STEP/IGES 3D CAD modeling, dual-output offline preview, and 1:1 2D engineering drawing toolkit (CLI & stdio MCP) powered by build123d/OpenCASCADE."
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11,<3.13"
+keywords = [
+    "cad",
+    "step",
+    "iges",
+    "brep",
+    "opencascade",
+    "occt",
+    "build123d",
+    "parametric-cad",
+    "mechanical-engineering",
+    "engineering-drawing",
+    "dxf",
+    "3d-modeling",
+    "interference-check",
+    "mcp",
+    "model-context-protocol",
+    "ai-agent",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Manufacturing",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: Visualization",
+    "Topic :: Scientific/Engineering :: Electronic Design Automation (EDA)",
+]
 dependencies = [
     "build123d>=0.8.0",
     "pydantic>=2.9.0",
@@ -21,6 +51,9 @@ dependencies = [
     "pillow>=10.0.0",
     "mcp>=1.2.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/lx00018310/TalkToSTEP.git"
 
 [project.optional-dependencies]
 dev = [
