@@ -1,0 +1,18 @@
+# TalkToSTEP
+
+> Local-first, AI-agent-native STEP/IGES 3D modeling, dual-output preview, and 2D engineering drawing toolkit (CLI + stdio MCP).
+
+## Quick Navigation
+
+- [README.md](README.md): Overview, Quick Start, 4-step workflow, 34-tool catalog, MCP setup, and workspace/Git isolation.
+- [skills/talktostep/SKILL.md](skills/talktostep/SKILL.md): AI Agent operational rules and 4-step playbook.
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): Architecture boundaries, CAD Z-up mm contract, AST sandbox, dual-output previews, and local per-project Git.
+- [docs/TOOLS.md](docs/TOOLS.md): Full 34-tool reference across 7 domains.
+- [AGENTS.md](AGENTS.md): Repository development conventions and verification gates.
+
+## Entrypoints
+
+- CLI doctor: `python -B -X utf8 -m talktostep.cli doctor`
+- CLI list tools: `python -B -X utf8 -m talktostep.cli tool list`
+- CLI call tool: `python -B -X utf8 -m talktostep.cli tool call <tool_id> --args '{...}'`
+- stdio MCP server: `python -B -X utf8 -m talktostep.cli mcp`

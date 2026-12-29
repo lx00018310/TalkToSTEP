@@ -14,12 +14,6 @@ dist/
 venv/
 env/
 
-# Node / Frontend
-node_modules/
-frontend/dist/
-frontend/.vite/
-*.tsbuildinfo
-
 # Secrets & Local Env
 .env
 .env.local
@@ -34,6 +28,6 @@ frontend/.vite/
 Thumbs.db
 *.log
 
-# Local Runtime Workspace (uploaded STEP, generated GLB/STEP/DXF/SVG/PDF)
-backend/workspace/*
-!backend/workspace/.gitkeep
+# Private engineering workspaces (models, parts, drawings, per-project local Git repos)
+workspaces/*
+!workspaces/.gitkeep

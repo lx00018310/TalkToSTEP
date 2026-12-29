@@ -1,8 +1,8 @@
 # TalkToSTEP 文档索引
 
-| 文档 | 用途 | 路径 |
-| --- | --- | --- |
-| 本地开发实施计划 | 项目定位、技术选型、五阶段业务流、MVP 路线图与避坑指南 | [261229_TalkToSTEP_Local_Dev_Plan.md](261229_TalkToSTEP_Local_Dev_Plan.md) |
-| 系统架构与接口契约 | 目录边界、坐标系对齐约定、沙箱安全机制、REST/WS/MCP 接口定义 | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| AI 开发与验收规范 | 顶层原则、硬约束、构建与测试命令 | [../AGENTS.md](../AGENTS.md) |
-| 变更日志 | 仓库演进记录（日期倒序） | [../CHANGELOG.md](../CHANGELOG.md) |
+- [README.md](../README.md) — 项目概述、快速开始、四步闭环与 34 工具总览
+- [skills/talktostep/SKILL.md](../skills/talktostep/SKILL.md) — AI Agent 操作技能与红线规范
+- [ARCHITECTURE.md](ARCHITECTURE.md) — 纯工具集架构、CAD Z-up 契约、双输出预览与公私 Git 隔离设计
+- [TOOLS.md](TOOLS.md) — 34 个统一工具的分类说明与输入契约
+- [AGENTS.md](../AGENTS.md) — 仓库开发规范与验收标准
+- [CHANGELOG.md](../CHANGELOG.md) — 版本变更记录

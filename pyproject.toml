@@ -4,42 +4,36 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "talktostep"
-version = "0.1.0"
-description = "基于已有 STEP/IGES 工业模型，通过 3D 视觉点选锚定与自然语言/语音描述生成配套结构件及 2D 工程图的本地开源工具。"
+version = "0.2.0"
+description = "面向 AI Agent 的本地 STEP/IGES 工业建模、双输出预览与 2D 工程图纯工具集（CLI + stdio MCP）。"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11,<3.13"
 dependencies = [
     "build123d>=0.8.0",
-    "fastapi>=0.115.0",
-    "uvicorn[standard]>=0.32.0",
-    "python-multipart>=0.0.12",
     "pydantic>=2.9.0",
-    "pydantic-settings>=2.6.0",
-    "httpx>=0.27.0",
+    "PyYAML>=6.0.0",
+    "jsonschema>=4.20.0",
     "trimesh>=4.5.0",
     "numpy>=1.26.0",
     "ezdxf>=1.3.0",
     "reportlab>=4.2.0",
+    "pillow>=10.0.0",
     "mcp>=1.2.0",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.3.0",
+    "pytest>=8.0.0",
     "pytest-asyncio>=0.24.0",
     "ruff>=0.7.0",
 ]
-asr = [
-    "faster-whisper>=1.1.0",
-]
 
 [project.scripts]
-talktostep-api = "backend.main:run"
-talktostep-mcp = "backend.mcp_server.server:main"
+talktostep = "talktostep.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["backend*"]
+include = ["talktostep*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

@@ -1,68 +1,39 @@
-"""测试 TalkToSTEP stdio MCP Server 工具契约与四工具协同闭环。"""
+"""标准 stdio JSON-RPC 2.0 MCP Server 协议握手、工具列表与调用测试。"""
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
-import pytest
-
-from backend.core.sample_parts import generate_nema17_motor_step
-from backend.mcp_server.server import (
-    mcp,
-    tool_build_part,
-    tool_check_interference,
-    tool_generate_drawing,
-    tool_inspect_step,
-)
-from backend.models import EngineeringParams
-from backend.services.llm_service import generate_parametric_template_code
+from talktostep.runtime.mcp_server import create_mcp_server
 
 
-@pytest.mark.asyncio
-async def test_mcp_server_exposes_four_core_tools() -> None:
-    tools = await mcp.list_tools()
-    tool_names = {t.name for t in tools}
-    assert tool_names == {
-        "inspect_step",
-        "build_part",
-        "check_interference",
-        "generate_drawing",
-    }
+def test_mcp_server_protocol_and_tools(tmp_path: Path) -> None:
+    server = create_mcp_server(tmp_path / "workspaces")
+    assert server.name == "talktostep"
 
-
-def test_mcp_tools_end_to_end_pipeline(tmp_path: Path) -> None:
-    step_path = generate_nema17_motor_step(tmp_path / "nema17.step")
-    glb_path = tmp_path / "nema17.glb"
-
-    insp = tool_inspect_step(str(step_path), export_glb_path=str(glb_path))
-    assert len(insp["holes"]) == 4
-    assert glb_path.exists()
-
-    front_plane = next(
-        p for p in insp["planes"] if p["normal"][2] > 0.95 and abs(p["center"][2] - 40.0) < 0.5
+    init_resp = server.handle_request(
+        {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
     )
-    selected = [front_plane, *insp["holes"]]
-    params = EngineeringParams(part_type="adapter_plate", thickness_mm=6.0).model_dump()
+    assert init_resp is not None
+    assert init_resp["result"]["serverInfo"]["name"] == "talktostep"
+    assert init_resp["result"]["protocolVersion"] == "2025-06-18"
 
-    built = tool_build_part(
-        step_path=str(step_path),
-        code=generate_parametric_template_code(),
-        output_dir=str(tmp_path / "part"),
-        selected_elements=selected,
-        params=params,
+    list_resp = server.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+    assert list_resp is not None
+    tools = list_resp["result"]["tools"]
+    assert len(tools) == 34
+
+    call_resp = server.handle_request(
+        {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "list_projects", "arguments": {}},
+        }
     )
-    assert built["success"] is True, built["error"]
-    assert built["part_step_path"] is not None
-
-    inter = tool_check_interference(str(step_path), built["part_step_path"])
-    assert inter["has_interference"] is False
-
-    draw = tool_generate_drawing(
-        part_step_path=built["part_step_path"],
-        output_dir=str(tmp_path / "draw"),
-        title="MCP_Adapter_Plate",
-        paper_size="A4",
-    )
-    assert Path(draw["dxf_path"]).exists()
-    assert Path(draw["svg_path"]).exists()
-    assert Path(draw["pdf_path"]).exists()
+    assert call_resp is not None
+    assert call_resp["result"]["isError"] is False
+    payload = json.loads(call_resp["result"]["content"][0]["text"])
+    assert payload["status"] == "ok"
+    assert payload["data"]["projects"] == []
