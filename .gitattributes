@@ -1,0 +1,12 @@
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+*.sh text eol=lf
+*.step binary
+*.stp binary
+*.iges binary
+*.igs binary
+*.glb binary
+*.pdf binary
+*.zip binary
